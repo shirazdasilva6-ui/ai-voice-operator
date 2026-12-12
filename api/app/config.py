@@ -46,6 +46,13 @@ class Settings(BaseSettings):
 
     human_cost_per_call: float = 7.00
 
+    # Haygon & Co. concierge + client ledger
+    concierge_house: str = "Haygon & Co."
+    concierge_min_budget_eur: int = 20_000   # below this, the concierge closes courteously instead of handing to a broker
+    concierge_public: bool = True            # serve /concierge/* for the website widget
+    concierge_rate_per_minute: int = 12      # per guest session; per IP is 3x this
+    whatsapp_agent: str = "sdr"              # "sdr" (Ava, BANT + Calendly) or "concierge"
+
 
     @property
     def is_production(self) -> bool:

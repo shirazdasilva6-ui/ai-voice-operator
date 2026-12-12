@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings, production_problems
 from .db import conn, pool
-from .routes import billing, metrics, vapi, whatsapp
+from .routes import billing, concierge, ledger, metrics, vapi, whatsapp
 
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
@@ -27,7 +27,7 @@ docs = {} if not settings.is_production else {"docs_url": None, "redoc_url": Non
 app = FastAPI(title="AI Voice Operator", lifespan=lifespan, **docs)
 app.add_middleware(CORSMiddleware, allow_origins=[get_settings().web_origin], allow_methods=["GET", "POST"], allow_headers=["*"])
 
-for r in (vapi.router, whatsapp.router, metrics.router, billing.router):
+for r in (vapi.router, whatsapp.router, metrics.router, billing.router, concierge.router, ledger.router):
     app.include_router(r)
 
 
