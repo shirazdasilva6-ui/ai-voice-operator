@@ -38,6 +38,62 @@ Every number below comes from `GET /metrics`, which reads the `calls` and `tool_
 5. **Bills and onboards.** The business owner pays through Stripe Checkout. Once the payment has **cleared**, the client is set up with no manual steps: the API creates their Vapi assistant, buys a local Twilio number in their country, connects the two and emails onboarding instructions via Resend ([`provisioning.py`](api/app/provisioning.py)).
 6. **Reports.** A Next.js 16 dashboard shows volume, cost per call, latency, booking rate and recent calls (phone numbers masked).
 
+## Haygon & Co. concierge + client ledger
+
+A second agent for luxury houses (yacht charter, private aviation, villas, fine property, motor cars). Many houses share one system; each sees only its own guests. Guests write on the house's own website or WhatsApp; the concierge learns what they want, hands serious requests to a broker and keeps a private record of every guest.
+
+### Onboarding a house
+
+1. **Create it** (the firm's admin, with `DASHBOARD_TOKEN`):
+   ```bash
+   curl -X POST $API/houses -H "Authorization: Bearer $DASHBOARD_TOKEN" -H "Content-Type: application/json" \
+        -d '{"name": "Maison Laurent", "notify_email": "brokers@maisonlaurent.com", "timezone": "Europe/Monaco"}'
+   ```
+   The answer holds the house's **access key** (shown once; only its hash is stored) and its website snippet. Send the key to the house privately. `POST /houses/{id}/rotate-key` issues a new one.
+2. **The house signs in** to the portal (`/login`) with that key and opens **Settings**:
+   - **Website:** copy one line for their developer: `<script src="https://API/widget.js" data-house="pk_..." async></script>`. The widget takes the house's name and colour, runs in a shadow DOM so it never clashes with their site, and shows the AI disclosure. List their domains under "Websites allowed" to stop anyone else embedding it.
+   - **WhatsApp:** "Connect with Meta" runs Meta's Embedded Signup (they sign in to Facebook, choose or create their WhatsApp Business Account, verify the number). We then create a Twilio **subaccount** for the house (Meta allows one WhatsApp Business Account per Twilio account) and register the number with Twilio's Senders API, its webhook pointing here. Messages to that number reach that house's concierge; the webhook checks Twilio's signature with that house's subaccount token.
+   - **HubSpot:** OAuth. On each hand-over, the guest becomes (or updates) a contact in *their* HubSpot with the request as a note.
+   - **Google Calendar:** OAuth. On each hand-over, a 20-minute hold for the first call appears at 10:00 the next working day in the house's time zone.
+   - **Email:** each hand-over is emailed to the house's chosen address (via Resend).
+
+### What you need to set up once (as the firm)
+
+| For | You need | Settings |
+|---|---|---|
+| Stored connections | an encryption key | `TOKEN_ENCRYPTION_KEY` |
+| HubSpot | a HubSpot **public app** (developer account), scopes `crm.objects.contacts.read/write` | `HUBSPOT_CLIENT_ID`, `HUBSPOT_CLIENT_SECRET` |
+| Google | a Google Cloud OAuth client with the Calendar API on; Google's app verification before wide use (calendar is a sensitive scope) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| WhatsApp | Twilio's **WhatsApp Tech Provider** programme, a Meta app with an Embedded Signup configuration, Meta business verification | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `NEXT_PUBLIC_META_APP_ID`, `NEXT_PUBLIC_META_CONFIG_ID` |
+
+Redirect URLs to register: `{PUBLIC_BASE_URL}/oauth/hubspot/callback` and `{PUBLIC_BASE_URL}/oauth/google/callback`. Until a provider is configured, its Connect button stays disabled; everything else works.
+
+### How it is built
+
+| Piece | Where |
+|---|---|
+| Houses, staff keys (hashed), connections (encrypted) | [`houses.py`](api/app/houses.py), [`crypto.py`](api/app/crypto.py), [`004_houses.sql`](supabase/migrations/004_houses.sql) |
+| Who may call what: firm admin (all houses) or one house's staff | [`security.py`](api/app/security.py) `require_scope` |
+| Enquiry rules (deterministic, unit-tested; budget floor per house) | [`concierge/enquiry.py`](api/app/concierge/enquiry.py) |
+| House voice, AI disclosure, guardrails | [`concierge/prompts.py`](api/app/concierge/prompts.py) |
+| Tools: `record_enquiry`, `save_guest_details`, `save_preference`, `hand_to_broker` | [`concierge/tools.py`](api/app/concierge/tools.py) |
+| Hand-over to HubSpot, Google Calendar, email (background, each step independent) | [`concierge/handover.py`](api/app/concierge/handover.py) |
+| Website widget + public chat API | [`concierge/widget.js`](api/app/concierge/widget.js), [`routes/concierge.py`](api/app/routes/concierge.py) |
+| House settings, WhatsApp registration, OAuth | [`routes/houses.py`](api/app/routes/houses.py), [`routes/oauth.py`](api/app/routes/oauth.py), [`integrations/oauth.py`](api/app/integrations/oauth.py), [`integrations/whatsapp_senders.py`](api/app/integrations/whatsapp_senders.py) |
+| Portal: `/login`, `/ledger`, `/ledger/[id]`, `/settings`, `/concierge` (preview) | [`web/app`](web/app) |
+
+**Isolation.** Every guest key carries its house (`<house>:web:<session>`, `<house>:wa:<phone>`), so no two houses share a record or a conversation. A house's key reading another house's guest gets the same 404 as a guest that doesn't exist. OAuth `state` is signed, names the house and provider, and expires in 10 minutes.
+
+**What the model may write.** Guest details it is told, preferences and the request. It cannot set a guest's standing or touch staff notes, which never enter the prompt. As with Ava, the model extracts and code decides.
+
+**Public endpoint safety.** Server-issued UUID sessions, 2,000-character cap, `CONCIERGE_RATE_PER_MINUTE` per session (three times that per address), optional per-house website allowlist. The public paths answer any origin but never use cookies. The limiter is in memory: run one API instance or move it to a shared store before scaling out; behind a proxy start uvicorn with `--proxy-headers`.
+
+**The portal.** Access keys live in an httpOnly cookie and are only sent from the portal's server to the API. One key per house for now; give each broker their own login before a house has many staff.
+
+**Client agreements.** The contracts each house signs (order form, master services agreement, data processing agreement, service levels, AI and acceptable use) are in [`docs/legal`](docs/legal/README.md).
+
+**Privacy.** The ledger holds personal data for each house, which makes Haygon & Co. their data processor: sign a data processing agreement with each house, publish a privacy notice, agree a retention period and honour deletion requests (deleting a `clients` row removes its preferences and request; also delete its `messages`, keyed by `guest_key`).
+
 ## Architecture
 
 ```mermaid

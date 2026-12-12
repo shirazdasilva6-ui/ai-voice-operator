@@ -46,6 +46,19 @@ class Settings(BaseSettings):
 
     human_cost_per_call: float = 7.00
 
+    # Haygon & Co. concierge + client ledger (house name, budget floor etc. are per house, in the houses table)
+    concierge_public: bool = True            # serve /concierge/* and /widget.js for websites
+    concierge_rate_per_minute: int = 12      # per guest session; per IP is 3x this
+    whatsapp_agent: str = "sdr"              # numbers not linked to a house: "sdr" (Ava) or "concierge" (default house)
+
+    # Encrypts HubSpot/Google/Twilio-subaccount tokens at rest. Generate:
+    # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    token_encryption_key: str = ""
+    hubspot_client_id: str = ""
+    hubspot_client_secret: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
 
     @property
     def is_production(self) -> bool:
@@ -59,6 +72,8 @@ def production_problems(s: Settings) -> list[str]:
     problems = [f"{name.upper()} is not set" for name in ("vapi_secret", "twilio_auth_token", "dashboard_token") if not getattr(s, name)]
     if not s.twilio_validate:
         problems.append("TWILIO_VALIDATE must be true")
+    if (s.hubspot_client_id or s.google_client_id) and not s.token_encryption_key:
+        problems.append("TOKEN_ENCRYPTION_KEY is not set (required to store connected accounts)")
     if s.stripe_secret_key:
         # Every paid checkout triggers auto-provisioning. Without these, setup fails *after* the client has paid.
         for name in ("stripe_webhook_secret", "vapi_api_key", "twilio_account_sid"):
