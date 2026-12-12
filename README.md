@@ -90,6 +90,8 @@ Redirect URLs to register: `{PUBLIC_BASE_URL}/oauth/hubspot/callback` and `{PUBL
 
 **The portal.** Access keys live in an httpOnly cookie and are only sent from the portal's server to the API. One key per house for now; give each broker their own login before a house has many staff.
 
+**Client agreements.** The contracts each house signs (order form, master services agreement, data processing agreement, service levels, AI and acceptable use) are in [`docs/legal`](docs/legal/README.md).
+
 **Privacy.** The ledger holds personal data for each house, which makes Haygon & Co. their data processor: sign a data processing agreement with each house, publish a privacy notice, agree a retention period and honour deletion requests (deleting a `clients` row removes its preferences and request; also delete its `messages`, keyed by `guest_key`).
 
 ## Architecture
