@@ -41,7 +41,8 @@ def metrics():
                    from tool_events where ok group by 1"""
             ).fetchall()
         }
-        wa = c.execute("select count(distinct phone) as n from messages").fetchone()
+        # Website concierge guests live in the same table under "web:" keys; they are not WhatsApp conversations.
+        wa = c.execute("select count(distinct phone) as n from messages where phone not like 'web:%'").fetchone()
 
     empty = {"p50": None, "p95": None}
     return {

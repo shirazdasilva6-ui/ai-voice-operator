@@ -38,6 +38,32 @@ Every number below comes from `GET /metrics`, which reads the `calls` and `tool_
 5. **Bills and onboards.** The business owner pays through Stripe Checkout. Once the payment has **cleared**, the client is set up with no manual steps: the API creates their Vapi assistant, buys a local Twilio number in their country, connects the two and emails onboarding instructions via Resend ([`provisioning.py`](api/app/provisioning.py)).
 6. **Reports.** A Next.js 16 dashboard shows volume, cost per call, latency, booking rate and recent calls (phone numbers masked).
 
+## Haygon & Co. concierge + client ledger
+
+A second agent for luxury houses (yacht charter, private aviation, villas, fine property, motor cars). It answers guests on the website or WhatsApp, learns what they want, hands serious requests to a broker and keeps a private record of every guest.
+
+| Piece | Where |
+|---|---|
+| Enquiry rules (destination, dates, party, budget; deterministic, unit-tested) | [`concierge/enquiry.py`](api/app/concierge/enquiry.py) |
+| House voice, AI disclosure, guardrails | [`concierge/prompts.py`](api/app/concierge/prompts.py) |
+| Tools: `record_enquiry`, `save_guest_details`, `save_preference`, `hand_to_broker` | [`concierge/tools.py`](api/app/concierge/tools.py) |
+| Ledger data layer | [`ledger.py`](api/app/ledger.py), [`003_client_ledger.sql`](supabase/migrations/003_client_ledger.sql) |
+| Public chat API: `POST /concierge/session`, `POST /concierge/chat` | [`routes/concierge.py`](api/app/routes/concierge.py) |
+| Staff API (dashboard token): `GET /ledger/clients`, `GET/POST /ledger/clients/{id}`, `POST /ledger/clients/{id}/preferences` | [`routes/ledger.py`](api/app/routes/ledger.py) |
+| Web: `/concierge` (guest chat), `/ledger`, `/ledger/[id]` | [`web/app`](web/app) |
+
+**How it decides.** As with Ava, the model extracts and code decides: below `CONCIERGE_MIN_BUDGET_EUR` (default €20,000 a week) the guest is thanked courteously; once destination, dates, party size and budget are known the request is `qualified`; `hand_to_broker` only works after that, and a hand-over is never pulled back by a later detail.
+
+**What the model may write.** Guest details it is told (name, email, phone, home city, languages, travelling party), preferences and the request. It cannot set a guest's standing (new, returning, private) or read or write staff notes; those are for the house alone and are never put in the prompt.
+
+**Public endpoint safety.** Session ids are server-issued UUIDs; messages are capped at 2,000 characters; each session gets `CONCIERGE_RATE_PER_MINUTE` messages a minute (each address three times that). The limiter is in memory, so run one API instance or move it to a shared store before scaling out. Behind a proxy, start uvicorn with `--proxy-headers` so the limiter sees guests' real addresses. Set `CONCIERGE_PUBLIC=false` to switch the public chat off.
+
+**WhatsApp.** `WHATSAPP_AGENT=concierge` sends WhatsApp to the concierge instead of Ava. Each agent keeps its own conversation history.
+
+**The web ledger has no login of its own,** the same as the existing dashboard: it reads the API with the server-side `DASHBOARD_TOKEN`. Put the web app behind access control (for example Vercel password protection or Cloudflare Access) before it holds real guests. Set `NEXT_PUBLIC_API_URL` at build time to the public API address so the guest chat can reach it, and set `WEB_ORIGIN` on the API to the site's origin.
+
+**Privacy.** The ledger holds personal data. Before going live, publish a privacy notice covering it, agree a retention period, honour deletion requests (deleting a row in `clients` removes its preferences and request; also delete that guest's rows in `messages`, keyed by `guest_key`) and keep the AI disclosure shown under the chat.
+
 ## Architecture
 
 ```mermaid
