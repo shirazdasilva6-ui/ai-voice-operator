@@ -1,24 +1,27 @@
-import Link from "next/link";
+import Script from "next/script";
 
-import ConciergeChat from "./ConciergeChat";
+import Bar from "../components/Bar";
+import { apiGetOrNull, House } from "../lib/api";
 
-export const metadata = { title: "Private concierge · Haygon & Co." };
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Concierge preview · Haygon & Co." };
 
-export default function Concierge() {
+export default async function ConciergePreview() {
+  const house = await apiGetOrNull<House>("/houses/me");
   return (
     <div className="hg">
-      <header className="hg-bar">
-        <span className="hg-mark">HAYGON &amp; CO.</span>
-        <nav>
-          <Link href="/ledger">Ledger</Link>
-          <Link href="/concierge" className="on">Concierge</Link>
-        </nav>
-      </header>
+      <Bar on="concierge" house={house?.name} />
       <main className="hg-main narrow">
-        <p className="hg-eyebrow">THE PRIVATE CONCIERGE</p>
-        <h1 className="hg-title">How may we be of service?</h1>
-        <p className="hg-lede">A yacht for the summer, a flight tonight, a villa for the season. Tell us, in your own words.</p>
-        <ConciergeChat />
+        <p className="hg-eyebrow">PREVIEW</p>
+        <h1 className="hg-title">Your concierge, as guests see it</h1>
+        {house ? (
+          <>
+            <p className="hg-lede">Open it from the button below right. Conversations here are real: they appear in your ledger.</p>
+            <Script src={house.widget_src} data-house={house.widget_key} strategy="afterInteractive" />
+          </>
+        ) : (
+          <p className="hg-lede">Sign in with a house&apos;s access key to preview its concierge.</p>
+        )}
       </main>
     </div>
   );

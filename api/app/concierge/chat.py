@@ -13,30 +13,29 @@ MAX_GUEST_CHARS = 2000
 FALLBACK = "Thank you. A member of the house will be in touch personally."
 
 
-def greeting() -> str:
-    return FIRST_MESSAGE.format(house=get_settings().concierge_house)
+def greeting(house: dict) -> str:
+    return house.get("greeting") or FIRST_MESSAGE.format(house=house["name"])
 
 
-def system_prompt(guest_key: str) -> str:
-    s = get_settings()
-    client = ledger.upsert_client(guest_key)
+def system_prompt(house: dict, guest_key: str) -> str:
+    client = ledger.upsert_client(guest_key, house["id"])
     with db.conn() as c:
         prefs = [r["text"] for r in c.execute(
             "select text from client_preferences where client_id = %s order by created_at", (client["id"],)
         ).fetchall()]
-    return CONCIERGE_PROMPT.format(house=s.concierge_house, known=known_guest_block(client, prefs))
+    return CONCIERGE_PROMPT.format(house=house["name"], known=known_guest_block(client, prefs))
 
 
-def reply(guest_key: str, text: str) -> str:
+def reply(house: dict, guest_key: str, text: str) -> str:
     s = get_settings()
     text = (text or "").strip()[:MAX_GUEST_CHARS]
     if not text:
-        return greeting()
+        return greeting(house)
     if not s.anthropic_api_key:
         return "[demo mode] Set ANTHROPIC_API_KEY to enable the concierge."
     client = anthropic.Anthropic(api_key=s.anthropic_api_key)
 
-    system = system_prompt(guest_key)
+    system = system_prompt(house, guest_key)
     db.append_message(guest_key, "user", text)
     history = db.load_history(guest_key)
 
@@ -56,7 +55,7 @@ def reply(guest_key: str, text: str) -> str:
             return "".join(b.text for b in resp.content if b.type == "text").strip() or FALLBACK
 
         results = [
-            {"type": "tool_result", "tool_use_id": b.id, "content": json.dumps(run_tool(b.name, b.input, guest_key))}
+            {"type": "tool_result", "tool_use_id": b.id, "content": json.dumps(run_tool(b.name, b.input, guest_key, house))}
             for b in resp.content
             if b.type == "tool_use"
         ]

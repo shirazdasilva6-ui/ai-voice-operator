@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+
+import Bar from "../../components/Bar";
+import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
-import { apiGetOrNull, apiPost, channelOf, ClientDetail, day, eur, STATUS_LABEL, TIER_LABEL } from "../../lib/api";
+import { accessKey, apiGetOrNull, apiPost, channelOf, ClientDetail, day, eur, STATUS_LABEL, TIER_LABEL } from "../../lib/api";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Guest · Haygon & Co." };
@@ -10,6 +12,7 @@ export const metadata = { title: "Guest · Haygon & Co." };
 const field = (v: FormDataEntryValue | null) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
 export default async function Guest({ params }: { params: Promise<{ id: string }> }) {
+  if (!(await accessKey())) redirect("/login");
   const { id } = await params;
   const g = await apiGetOrNull<ClientDetail>(`/ledger/clients/${encodeURIComponent(id)}`);
   if (!g) notFound();
@@ -34,13 +37,7 @@ export default async function Guest({ params }: { params: Promise<{ id: string }
   const e = g.enquiry;
   return (
     <div className="hg">
-      <header className="hg-bar">
-        <span className="hg-mark">HAYGON &amp; CO.</span>
-        <nav>
-          <Link href="/ledger" className="on">Ledger</Link>
-          <Link href="/concierge">Concierge</Link>
-        </nav>
-      </header>
+      <Bar on="ledger" />
 
       <main className="hg-main">
         <p className="hg-eyebrow"><Link href="/ledger">← THE LEDGER</Link></p>

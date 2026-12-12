@@ -17,35 +17,48 @@ def _check(fields: dict, allowed: set[str], what: str) -> dict:
     return fields
 
 
-def upsert_client(guest_key: str, **fields) -> dict:
+def guest_key(house_id, channel: str, ident: str) -> str:
+    """Keys carry the house, so two houses never share a guest record or a conversation."""
+    return f"{house_id}:{channel}:{ident}"
+
+
+def upsert_client(guest_key: str, house_id, **fields) -> dict:
     fields = _check(fields, CLIENT_COLUMNS, "client")
-    cols = ["guest_key", *fields]
+    cols = ["guest_key", "house_id", *fields]
+    # house_id is set on creation only: a guest never moves between houses.
     updates = ", ".join(f"{k} = excluded.{k}" for k in fields) or "guest_key = excluded.guest_key"
     with conn() as c:
         return c.execute(
             f"insert into clients ({', '.join(cols)}) values ({', '.join(['%s'] * len(cols))}) "
             f"on conflict (guest_key) do update set {updates}, updated_at = now() returning *",
-            [guest_key, *fields.values()],
+            [guest_key, house_id, *fields.values()],
         ).fetchone()
 
 
-def update_client(client_id: str, **fields) -> dict | None:
+def _house_filter(house_id) -> tuple[str, list]:
+    """None means the firm's admin: every house."""
+    return ("", []) if house_id is None else (" and house_id = %s", [house_id])
+
+
+def update_client(client_id: str, house_id=None, **fields) -> dict | None:
     fields = _check(fields, CLIENT_COLUMNS, "client")
     if "tier" in fields and fields["tier"] not in TIERS:
         raise ValueError(f"tier must be one of {TIERS}")
     if not fields:
-        return get_client_row(client_id)
+        return get_client_row(client_id, house_id)
     sets = ", ".join(f"{k} = %s" for k in fields)
+    extra, params = _house_filter(house_id)
     with conn() as c:
         return c.execute(
-            f"update clients set {sets}, updated_at = now() where id = %s returning *",
-            [*fields.values(), client_id],
+            f"update clients set {sets}, updated_at = now() where id = %s{extra} returning *",
+            [*fields.values(), client_id, *params],
         ).fetchone()
 
 
-def get_client_row(client_id: str) -> dict | None:
+def get_client_row(client_id: str, house_id=None) -> dict | None:
+    extra, params = _house_filter(house_id)
     with conn() as c:
-        return c.execute("select * from clients where id = %s", (client_id,)).fetchone()
+        return c.execute(f"select * from clients where id = %s{extra}", [client_id, *params]).fetchone()
 
 
 def add_preference(client_id: str, text: str, source: str = "concierge") -> bool:
@@ -82,8 +95,11 @@ def upsert_enquiry(client_id: str, **fields) -> dict:
     return row
 
 
-def list_clients(q: str | None = None, tier: str | None = None, limit: int = 100) -> list[dict]:
+def list_clients(house_id=None, q: str | None = None, tier: str | None = None, limit: int = 100) -> list[dict]:
     where, params = [], []
+    if house_id is not None:
+        where.append("c.house_id = %s")
+        params.append(house_id)
     if tier:
         where.append("c.tier = %s")
         params.append(tier)
@@ -95,9 +111,9 @@ def list_clients(q: str | None = None, tier: str | None = None, limit: int = 100
         )
         params += [like, like, like, like]
     sql = (
-        "select c.id, c.name, c.home_city, c.tier, c.broker, c.updated_at, "
+        "select c.id, c.name, c.home_city, c.tier, c.broker, c.updated_at, h.name as house_name, "
         "e.status as enquiry_status, e.destination, e.dates "
-        "from clients c left join enquiries e on e.client_id = c.id "
+        "from clients c join houses h on h.id = c.house_id left join enquiries e on e.client_id = c.id "
         + (f"where {' and '.join(where)} " if where else "")
         + "order by c.updated_at desc limit %s"
     )
@@ -113,8 +129,8 @@ def _text_of(content) -> str:
     return ""
 
 
-def get_client(client_id: str) -> dict | None:
-    client = get_client_row(client_id)
+def get_client(client_id: str, house_id=None) -> dict | None:
+    client = get_client_row(client_id, house_id)
     if not client:
         return None
     with conn() as c:

@@ -80,3 +80,12 @@ td.num { font-variant-numeric: tabular-nums; }
   .hg-table td { display: block; border: 0; padding: 4px 0; }
   .hg-table tr { display: block; padding: 14px 0; border-bottom: 1px solid var(--rule); }
 }
+.hg-bar nav form { margin: 0; }
+.hg .hg-link { background: none; color: var(--muted); padding: 0 0 3px; font-size: 13px; letter-spacing: .12em; }
+.hg-ok { color: var(--green); border-left: 2px solid var(--green); padding-left: 12px; }
+.hg-error { color: #8a2c22; border-left: 2px solid #8a2c22; padding-left: 12px; }
+.hg-copy { display: grid; gap: 10px; }
+.hg-copy pre { margin: 0; white-space: pre-wrap; word-break: break-all; font: 12px/1.5 ui-monospace, Menlo, monospace; background: var(--stone); padding: 14px; }
+.hg-copy button { justify-self: start; }
+.hg-conns { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.hg-conns li { display: flex; justify-content: space-between; align-items: center; gap: 16px; }

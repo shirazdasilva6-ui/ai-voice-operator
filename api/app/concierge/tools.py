@@ -3,7 +3,7 @@ import logging
 import time
 
 from .. import db, ledger
-from ..config import get_settings
+from . import handover
 from .enquiry import EnquirySignals, decide, score
 
 log = logging.getLogger(__name__)
@@ -77,7 +77,7 @@ def _int(v) -> int | None:
     return n if 0 <= n < 2_000_000_000 else None
 
 
-def _record_enquiry(client: dict, args: dict) -> dict:
+def _record_enquiry(house: dict, client: dict, args: dict) -> dict:
     current = ledger.get_enquiry(client["id"]) or {}
     merged = {
         "sector": args.get("sector") if args.get("sector") in SECTORS else current.get("sector"),
@@ -88,7 +88,7 @@ def _record_enquiry(client: dict, args: dict) -> dict:
         "wishes": _str(args.get("wishes"), 1000) or current.get("wishes"),
     }
     signals = EnquirySignals(**{k: merged[k] for k in ("destination", "dates", "guests", "budget_eur", "wishes")})
-    floor = get_settings().concierge_min_budget_eur
+    floor = house["min_budget_eur"]
     status = decide(signals, floor)
     if current.get("status") == "handed_over" and status == "qualified":
         status = "handed_over"  # already with a broker; a detail changing doesn't pull it back
@@ -96,24 +96,28 @@ def _record_enquiry(client: dict, args: dict) -> dict:
     return {"status": status, "missing": signals.missing()}
 
 
-def _save_guest_details(client: dict, args: dict) -> dict:
+def _save_guest_details(house: dict, client: dict, args: dict) -> dict:
     fields = {k: _str(args.get(k), 200) for k in ledger.CONCIERGE_CLIENT_COLUMNS}
-    ledger.upsert_client(client["guest_key"], **fields)
+    ledger.upsert_client(client["guest_key"], client["house_id"], **fields)
     return {"saved": sorted(k for k, v in fields.items() if v)}
 
 
-def _save_preference(client: dict, args: dict) -> dict:
+def _save_preference(house: dict, client: dict, args: dict) -> dict:
     added = ledger.add_preference(client["id"], _str(args.get("text")) or "", source="concierge")
     return {"saved": added, "already_known": not added}
 
 
-def _hand_to_broker(client: dict, args: dict) -> dict:
+def _hand_to_broker(house: dict, client: dict, args: dict) -> dict:
     enquiry = ledger.get_enquiry(client["id"])
     if not enquiry or enquiry["status"] not in ("qualified", "handed_over"):
         return {"ok": False, "reason": "Enquiry is not qualified yet. Call record_enquiry first."}
     note = _str(args.get("summary"), 600)
+    first_time = enquiry["status"] != "handed_over"
     ledger.upsert_enquiry(client["id"], status="handed_over", wishes=enquiry.get("wishes") or note)
     log.info("concierge hand-over for client %s", client["id"])
+    if first_time:
+        # CRM, calendar and email run after the reply, so the guest never waits on a third party.
+        handover.dispatch_in_background(house, client["id"], note)
     return {"ok": True, "message": "A broker will be in touch personally."}
 
 
@@ -125,7 +129,7 @@ HANDLERS = {
 }
 
 
-def run_tool(name: str, args: dict, guest_key: str) -> dict:
+def run_tool(name: str, args: dict, guest_key: str, house: dict) -> dict:
     start = time.perf_counter()
     ok = True
     try:
@@ -133,8 +137,8 @@ def run_tool(name: str, args: dict, guest_key: str) -> dict:
         if not handler:
             ok = False
             return {"error": f"unknown tool {name}"}
-        client = ledger.upsert_client(guest_key)
-        return handler(client, args or {})
+        client = ledger.upsert_client(guest_key, house["id"])
+        return handler(house, client, args or {})
     except Exception:
         ok = False
         log.exception("concierge tool %s failed", name)
